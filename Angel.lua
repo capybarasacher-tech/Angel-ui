@@ -1208,6 +1208,8 @@ end
 local mobileGui = Instance.new("ScreenGui")
 mobileGui.Name = "AngelMobileAimbotGui"
 mobileGui.ResetOnSpawn = false
+mobileGui.IgnoreGuiInset = true
+mobileGui.DisplayOrder = 999999
 mobileGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 pcall(function()
     mobileGui.Parent = GetGuiParent()
@@ -1216,24 +1218,31 @@ if not mobileGui.Parent then
     mobileGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
 end
 
+local mobileBtnConns = {}
+
 local function MakeDraggableTapButton(button, onTap)
-    local dragging = false
+    local activeInput = nil
     local moved = false
     local dragStart, startPos
 
     button.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = true
+            activeInput = input
             moved = false
             dragStart = input.Position
             startPos = button.Position
         end
     end)
 
-    button.InputChanged:Connect(function(input)
-        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+    table.insert(mobileBtnConns, UserInputService.InputChanged:Connect(function(input)
+        if not activeInput then
+            return
+        end
+        local isMatch = (input == activeInput)
+            or (activeInput.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement)
+        if isMatch then
             local delta = input.Position - dragStart
-            if delta.Magnitude > 6 then
+            if delta.Magnitude > 10 then
                 moved = true
                 button.Position = UDim2.new(
                     startPos.X.Scale,
@@ -1243,16 +1252,17 @@ local function MakeDraggableTapButton(button, onTap)
                 )
             end
         end
-    end)
+    end))
 
-    button.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            if dragging and not moved and onTap then
+    table.insert(mobileBtnConns, UserInputService.InputEnded:Connect(function(input)
+        if activeInput and input == activeInput then
+            local wasMoved = moved
+            activeInput = nil
+            if not wasMoved and onTap then
                 onTap()
             end
-            dragging = false
         end
-    end)
+    end))
 end
 
 local function CreateCuteFloatingButton(name, pos, text)
@@ -1266,6 +1276,8 @@ local function CreateCuteFloatingButton(name, pos, text)
     btn.TextSize = 14
     btn.Text = text
     btn.AutoButtonColor = false
+    btn.Active = true
+    btn.ZIndex = 10
     btn.Parent = mobileGui
 
     local corner = Instance.new("UICorner")
@@ -3607,6 +3619,9 @@ Library:OnUnload(function()
     end
     if mobileGui then
         mobileGui:Destroy()
+    end
+    for _, conn in ipairs(mobileBtnConns) do
+        conn:Disconnect()
     end
     if weatherPart then
         weatherPart:Destroy()
