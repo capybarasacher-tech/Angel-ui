@@ -561,6 +561,76 @@ function Library:CreateWindow(cfg)
     ContentArea.BackgroundTransparency = 1
     ContentArea.Parent = Main
 
+    -- Mobile Open / Close UI Button (draggable)
+    local MobileToggleBtn = Instance.new("TextButton")
+    MobileToggleBtn.Name = "AngelMobileToggle"
+    MobileToggleBtn.Size = UDim2.new(0, 108, 0, 34)
+    MobileToggleBtn.Position = UDim2.new(0, 14, 0, 110)
+    MobileToggleBtn.BackgroundColor3 = Library.SidebarColor
+    MobileToggleBtn.BorderSizePixel = 0
+    MobileToggleBtn.Font = Enum.Font.GothamBold
+    MobileToggleBtn.TextSize = 12
+    MobileToggleBtn.TextColor3 = Library.FontColor
+    MobileToggleBtn.Text = "Close UI"
+    MobileToggleBtn.AutoButtonColor = true
+    MobileToggleBtn.ZIndex = 20
+    MobileToggleBtn.Parent = UIScreen
+
+    local mtCorner = Instance.new("UICorner")
+    mtCorner.CornerRadius = UDim.new(0, 10)
+    mtCorner.Parent = MobileToggleBtn
+
+    local mtStroke = Instance.new("UIStroke")
+    mtStroke.Color = Library.OutlineColor
+    mtStroke.Thickness = 1.6
+    mtStroke.Parent = MobileToggleBtn
+
+    local function RefreshMobileToggleBtn()
+        MobileToggleBtn.Text = Library.Toggled and "Close UI" or "Open UI"
+        MobileToggleBtn.BackgroundColor3 = Library.Toggled and Library.SidebarColor or Library.AccentColor
+        MobileToggleBtn.TextColor3 = Library.FontColor
+        mtStroke.Color = Library.OutlineColor
+    end
+
+    local function ToggleMainUI()
+        Library.Toggled = not Library.Toggled
+        Main.Visible = Library.Toggled
+        if not Library.Toggled then CloseActivePopup() end
+        RefreshMobileToggleBtn()
+    end
+
+    RegisterTheme(RefreshMobileToggleBtn)
+    RefreshMobileToggleBtn()
+
+    do
+        local dragging, dragStart, startPos, moved = false, nil, nil, false
+        MobileToggleBtn.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                dragging = true
+                moved = false
+                dragStart = input.Position
+                startPos = MobileToggleBtn.Position
+            end
+        end)
+        TrackConn(UserInputService.InputChanged:Connect(function(input)
+            if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+                local delta = input.Position - dragStart
+                if delta.Magnitude > 6 then
+                    moved = true
+                    MobileToggleBtn.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+                end
+            end
+        end))
+        TrackConn(UserInputService.InputEnded:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                if dragging and not moved then
+                    ToggleMainUI()
+                end
+                dragging = false
+            end
+        end))
+    end
+
     TrackConn(UserInputService.InputBegan:Connect(function(inp, gp)
         if ListeningMenuKey and inp.UserInputType == Enum.UserInputType.Keyboard then
             ListeningMenuKey = false
@@ -568,9 +638,7 @@ function Library:CreateWindow(cfg)
             return
         end
         if not gp and inp.KeyCode == Library.MenuKeybind then
-            Library.Toggled = not Library.Toggled
-            Main.Visible = Library.Toggled
-            if not Library.Toggled then CloseActivePopup() end
+            ToggleMainUI()
         end
     end))
 
