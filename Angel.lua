@@ -14,7 +14,15 @@ end
 
 local repo = "https://raw.githubusercontent.com/violin-suzutsuki/LinoriaLib/main/"
 
-local Library = loadstring(game:HttpGet(repo .. "Library.lua"))()
+local function LoadMobilePatchedLibrary()
+    local src = game:HttpGet(repo .. "Library.lua")
+    src = src:gsub("([%w_]+)%.UserInputType == Enum%.UserInputType%.MouseButton1", "(%1.UserInputType == Enum.UserInputType.MouseButton1 or %1.UserInputType == Enum.UserInputType.Touch)")
+    src = src:gsub("([%w_]+)%.UserInputType ~= Enum%.UserInputType%.MouseButton1", "(%1.UserInputType ~= Enum.UserInputType.MouseButton1 and %1.UserInputType ~= Enum.UserInputType.Touch)")
+    src = src:gsub("([%w_]+)%.UserInputType == Enum%.UserInputType%.MouseMovement", "(%1.UserInputType == Enum.UserInputType.MouseMovement or %1.UserInputType == Enum.UserInputType.Touch)")
+    return loadstring(src)()
+end
+
+local Library = LoadMobilePatchedLibrary()
 local ThemeManager = loadstring(game:HttpGet(repo .. "addons/ThemeManager.lua"))()
 local SaveManager = loadstring(game:HttpGet(repo .. "addons/SaveManager.lua"))()
 
@@ -3660,4 +3668,3 @@ SaveManager:LoadAutoloadConfig()
 ApplyCutePinkTheme()
 
 Library:Notify("୨୧ Angel ♡ Cute Pink UI loaded! ୨୧", 4)
-print("love you mommy")
