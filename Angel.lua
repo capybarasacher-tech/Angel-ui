@@ -12,20 +12,6 @@ if type(getgenv) == "function" then
     end
 end
 
-local repo = "https://raw.githubusercontent.com/violin-suzutsuki/LinoriaLib/main/"
-
-local function LoadMobilePatchedLibrary()
-    local src = game:HttpGet(repo .. "Library.lua")
-    src = src:gsub("([%w_]+)%.UserInputType == Enum%.UserInputType%.MouseButton1", "(%1.UserInputType == Enum.UserInputType.MouseButton1 or %1.UserInputType == Enum.UserInputType.Touch)")
-    src = src:gsub("([%w_]+)%.UserInputType ~= Enum%.UserInputType%.MouseButton1", "(%1.UserInputType ~= Enum.UserInputType.MouseButton1 and %1.UserInputType ~= Enum.UserInputType.Touch)")
-    src = src:gsub("([%w_]+)%.UserInputType == Enum%.UserInputType%.MouseMovement", "(%1.UserInputType == Enum.UserInputType.MouseMovement or %1.UserInputType == Enum.UserInputType.Touch)")
-    return loadstring(src)()
-end
-
-local Library = LoadMobilePatchedLibrary()
-local ThemeManager = loadstring(game:HttpGet(repo .. "addons/ThemeManager.lua"))()
-local SaveManager = loadstring(game:HttpGet(repo .. "addons/SaveManager.lua"))()
-
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Stats = game:GetService("Stats")
@@ -51,6 +37,1159 @@ local CutePinkTheme = {
     Black = Color3.fromRGB(20, 12, 18),              -- Deep plum outer border
 }
 
+-- ==========================================
+-- CUSTOM NATIVE ANGEL UI LIBRARY (MOBILE + PC)
+-- ==========================================
+Toggles = {}
+Options = {}
+
+local Library = {
+    Unloaded = false,
+    ScreenGui = nil,
+    ToggleKeybind = nil,
+    BackgroundColor = CutePinkTheme.BackgroundColor,
+    MainColor = CutePinkTheme.MainColor,
+    AccentColor = CutePinkTheme.AccentColor,
+    OutlineColor = CutePinkTheme.OutlineColor,
+    FontColor = CutePinkTheme.FontColor,
+    Black = CutePinkTheme.Black,
+    _unloadCallbacks = {},
+    _internalConns = {},
+    _mainFrame = nil,
+    _watermark = nil,
+    _watermarkText = nil,
+    _notifyHolder = nil,
+}
+
+local function GetSafeGuiParent()
+    if type(gethui) == "function" then
+        local ok, res = pcall(gethui)
+        if ok and res then
+            return res
+        end
+    end
+    return CoreGui
+end
+
+local function AddCorner(parent, radius)
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, radius or 8)
+    c.Parent = parent
+    return c
+end
+
+local function AddStroke(parent, color, thickness)
+    local s = Instance.new("UIStroke")
+    s.Color = color or CutePinkTheme.OutlineColor
+    s.Thickness = thickness or 1
+    s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    s.Parent = parent
+    return s
+end
+
+local function BindTap(btn, callback)
+    local downPos = nil
+    local conn1 = btn.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            downPos = input.Position
+        end
+    end)
+    local conn2 = btn.InputEnded:Connect(function(input)
+        if downPos and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = (input.Position - downPos).Magnitude
+            downPos = nil
+            if delta <= 14 then
+                callback()
+            end
+        end
+    end)
+    table.insert(Library._internalConns, conn1)
+    table.insert(Library._internalConns, conn2)
+end
+
+function Library:GetDarkerColor(col)
+    return Color3.new(col.R * 0.75, col.G * 0.75, col.B * 0.75)
+end
+
+function Library:UpdateColorsUsingRegistry()
+    -- Palette is live-bound in AngelUI
+end
+
+function Library:OnUnload(fn)
+    table.insert(self._unloadCallbacks, fn)
+end
+
+function Library:Unload()
+    if self.Unloaded then
+        return
+    end
+    self.Unloaded = true
+    for _, conn in ipairs(self._internalConns) do
+        pcall(function()
+            conn:Disconnect()
+        end)
+    end
+    table.clear(self._internalConns)
+    for _, fn in ipairs(self._unloadCallbacks) do
+        pcall(fn)
+    end
+    if self.ScreenGui then
+        pcall(function()
+            self.ScreenGui:Destroy()
+        end)
+    end
+end
+
+function Library:Toggle()
+    if self._mainFrame then
+        self._mainFrame.Visible = not self._mainFrame.Visible
+    end
+end
+
+function Library:SetWatermarkVisibility(visible)
+    if self._watermark then
+        self._watermark.Visible = visible and true or false
+    end
+end
+
+function Library:SetWatermark(text)
+    if self._watermarkText then
+        self._watermarkText.Text = tostring(text)
+    end
+end
+
+function Library:Notify(text, duration)
+    if not self._notifyHolder then
+        return
+    end
+    local toast = Instance.new("Frame")
+    toast.Size = UDim2.new(0, 260, 0, 34)
+    toast.BackgroundColor3 = CutePinkTheme.MainColor
+    toast.BorderSizePixel = 0
+    toast.Parent = self._notifyHolder
+    AddCorner(toast, 8)
+    AddStroke(toast, CutePinkTheme.AccentColor, 1.2)
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, -16, 1, 0)
+    lbl.Position = UDim2.new(0, 8, 0, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Font = Enum.Font.GothamSemibold
+    lbl.TextSize = 12
+    lbl.TextColor3 = CutePinkTheme.FontColor
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.TextTruncate = Enum.TextTruncate.AtEnd
+    lbl.Text = tostring(text)
+    lbl.Parent = toast
+
+    task.delay(duration or 3, function()
+        if toast and toast.Parent then
+            toast:Destroy()
+        end
+    end)
+end
+
+function Library:CreateWindow(cfg)
+    local gui = Instance.new("ScreenGui")
+    gui.Name = "AngelCustomUI"
+    gui.ResetOnSpawn = false
+    gui.IgnoreGuiInset = true
+    gui.DisplayOrder = 1000
+    gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    pcall(function()
+        gui.Parent = GetSafeGuiParent()
+    end)
+    if not gui.Parent then
+        gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+    end
+    self.ScreenGui = gui
+
+    -- Watermark
+    local wm = Instance.new("Frame")
+    wm.Name = "Watermark"
+    wm.Size = UDim2.new(0, 260, 0, 26)
+    wm.Position = UDim2.new(0, 14, 0, 14)
+    wm.AutomaticSize = Enum.AutomaticSize.X
+    wm.BackgroundColor3 = CutePinkTheme.BackgroundColor
+    wm.BorderSizePixel = 0
+    wm.Visible = false
+    wm.Parent = gui
+    AddCorner(wm, 8)
+    AddStroke(wm, CutePinkTheme.AccentColor, 1.2)
+
+    local wmPad = Instance.new("UIPadding")
+    wmPad.PaddingLeft = UDim.new(0, 10)
+    wmPad.PaddingRight = UDim.new(0, 10)
+    wmPad.Parent = wm
+
+    local wmLbl = Instance.new("TextLabel")
+    wmLbl.Size = UDim2.new(0, 0, 1, 0)
+    wmLbl.AutomaticSize = Enum.AutomaticSize.X
+    wmLbl.BackgroundTransparency = 1
+    wmLbl.Font = Enum.Font.GothamSemibold
+    wmLbl.TextSize = 12
+    wmLbl.TextColor3 = CutePinkTheme.FontColor
+    wmLbl.Text = "୨୧ Angel ♡ ୨୧"
+    wmLbl.Parent = wm
+
+    self._watermark = wm
+    self._watermarkText = wmLbl
+
+    -- Notifications
+    local nh = Instance.new("Frame")
+    nh.Name = "Notifications"
+    nh.Size = UDim2.new(0, 270, 0, 300)
+    nh.Position = UDim2.new(1, -284, 0, 14)
+    nh.BackgroundTransparency = 1
+    nh.Parent = gui
+    local nhLayout = Instance.new("UIListLayout")
+    nhLayout.Padding = UDim.new(0, 6)
+    nhLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
+    nhLayout.Parent = nh
+    self._notifyHolder = nh
+
+    -- Main Window Frame
+    local main = Instance.new("Frame")
+    main.Name = "MainWindow"
+    main.Size = UDim2.new(0, 560, 0, 440)
+    main.Position = UDim2.new(0.5, -280, 0.5, -220)
+    main.BackgroundColor3 = CutePinkTheme.BackgroundColor
+    main.BorderSizePixel = 0
+    main.Active = true
+    main.Visible = (cfg.AutoShow ~= false)
+    main.Parent = gui
+    AddCorner(main, 12)
+    AddStroke(main, CutePinkTheme.AccentColor, 1.5)
+    self._mainFrame = main
+
+    -- Top Title Bar (draggable on Mouse & Touch)
+    local topBar = Instance.new("Frame")
+    topBar.Name = "TopBar"
+    topBar.Size = UDim2.new(1, 0, 0, 38)
+    topBar.BackgroundColor3 = CutePinkTheme.MainColor
+    topBar.BorderSizePixel = 0
+    topBar.Active = true
+    topBar.Parent = main
+    AddCorner(topBar, 12)
+
+    local topCover = Instance.new("Frame")
+    topCover.Size = UDim2.new(1, 0, 0, 12)
+    topCover.Position = UDim2.new(0, 0, 1, -12)
+    topCover.BackgroundColor3 = CutePinkTheme.MainColor
+    topCover.BorderSizePixel = 0
+    topCover.Parent = topBar
+
+    local titleLbl = Instance.new("TextLabel")
+    titleLbl.Size = UDim2.new(1, -50, 1, 0)
+    titleLbl.Position = UDim2.new(0, 14, 0, 0)
+    titleLbl.BackgroundTransparency = 1
+    titleLbl.Font = Enum.Font.GothamBold
+    titleLbl.TextSize = 14
+    titleLbl.TextColor3 = CutePinkTheme.AccentColor
+    titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+    titleLbl.Text = cfg.Title or "୨୧ Angel ♡ ୨୧"
+    titleLbl.Parent = topBar
+
+    local closeBtn = Instance.new("TextButton")
+    closeBtn.Size = UDim2.new(0, 30, 0, 26)
+    closeBtn.Position = UDim2.new(1, -36, 0.5, -13)
+    closeBtn.BackgroundColor3 = CutePinkTheme.BackgroundColor
+    closeBtn.Font = Enum.Font.GothamBold
+    closeBtn.TextSize = 13
+    closeBtn.TextColor3 = CutePinkTheme.FontColor
+    closeBtn.Text = "✕"
+    closeBtn.AutoButtonColor = false
+    closeBtn.Parent = topBar
+    AddCorner(closeBtn, 6)
+    AddStroke(closeBtn, CutePinkTheme.OutlineColor, 1)
+    BindTap(closeBtn, function()
+        Library:Toggle()
+    end)
+
+    -- Window Dragging (Mouse & Touch)
+    do
+        local activeDrag = nil
+        local dragStart, startPos
+        table.insert(Library._internalConns, topBar.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                activeDrag = input
+                dragStart = input.Position
+                startPos = main.Position
+            end
+        end))
+        table.insert(Library._internalConns, UserInputService.InputChanged:Connect(function(input)
+            if not activeDrag then return end
+            if input == activeDrag or (activeDrag.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement) then
+                local delta = input.Position - dragStart
+                main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+            end
+        end))
+        table.insert(Library._internalConns, UserInputService.InputEnded:Connect(function(input)
+            if activeDrag and input == activeDrag then
+                activeDrag = nil
+            end
+        end))
+    end
+
+    -- Horizontal Scrollable Tab Bar
+    local tabBar = Instance.new("ScrollingFrame")
+    tabBar.Name = "TabBar"
+    tabBar.Size = UDim2.new(1, -20, 0, 34)
+    tabBar.Position = UDim2.new(0, 10, 0, 44)
+    tabBar.BackgroundTransparency = 1
+    tabBar.ScrollBarThickness = 0
+    tabBar.AutomaticCanvasSize = Enum.AutomaticSize.X
+    tabBar.CanvasSize = UDim2.new(0, 0, 0, 0)
+    tabBar.ScrollingDirection = Enum.ScrollingDirection.X
+    tabBar.Parent = main
+
+    local tabLayout = Instance.new("UIListLayout")
+    tabLayout.FillDirection = Enum.FillDirection.Horizontal
+    tabLayout.Padding = UDim.new(0, 6)
+    tabLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+    tabLayout.Parent = tabBar
+
+    -- Pages Container
+    local pagesFolder = Instance.new("Frame")
+    pagesFolder.Name = "Pages"
+    pagesFolder.Size = UDim2.new(1, -20, 1, -90)
+    pagesFolder.Position = UDim2.new(0, 10, 0, 82)
+    pagesFolder.BackgroundTransparency = 1
+    pagesFolder.Parent = main
+
+    -- Keybind listener for ToggleKeybind & all KeyPickers
+    table.insert(Library._internalConns, UserInputService.InputBegan:Connect(function(input, gp)
+        if gp then return end
+        if Library.ToggleKeybind and input.KeyCode.Name == Library.ToggleKeybind.Value then
+            Library:Toggle()
+        end
+    end))
+
+    local WindowObj = {}
+    local firstTab = true
+    local tabButtons = {}
+    local tabPages = {}
+
+    local function SelectTab(tabBtn, page)
+        for _, b in ipairs(tabButtons) do
+            b.BackgroundColor3 = CutePinkTheme.MainColor
+            b.TextColor3 = CutePinkTheme.FontColor
+        end
+        for _, p in ipairs(tabPages) do
+            p.Visible = false
+        end
+        tabBtn.BackgroundColor3 = CutePinkTheme.AccentColor
+        tabBtn.TextColor3 = CutePinkTheme.Black
+        page.Visible = true
+    end
+
+    function WindowObj:AddTab(name)
+        local tabBtn = Instance.new("TextButton")
+        tabBtn.Size = UDim2.new(0, 92, 0, 28)
+        tabBtn.BackgroundColor3 = CutePinkTheme.MainColor
+        tabBtn.Font = Enum.Font.GothamSemibold
+        tabBtn.TextSize = 12
+        tabBtn.TextColor3 = CutePinkTheme.FontColor
+        tabBtn.Text = name
+        tabBtn.AutoButtonColor = false
+        tabBtn.Parent = tabBar
+        AddCorner(tabBtn, 7)
+        AddStroke(tabBtn, CutePinkTheme.OutlineColor, 1)
+
+        local page = Instance.new("Frame")
+        page.Name = name
+        page.Size = UDim2.new(1, 0, 1, 0)
+        page.BackgroundTransparency = 1
+        page.Visible = false
+        page.Parent = pagesFolder
+
+        local function MakeCol(xScale, xOffset)
+            local col = Instance.new("ScrollingFrame")
+            col.Size = UDim2.new(0.5, -5, 1, 0)
+            col.Position = UDim2.new(xScale, xOffset, 0, 0)
+            col.BackgroundTransparency = 1
+            col.ScrollBarThickness = 3
+            col.ScrollBarImageColor3 = CutePinkTheme.AccentColor
+            col.AutomaticCanvasSize = Enum.AutomaticSize.Y
+            col.CanvasSize = UDim2.new(0, 0, 0, 0)
+            col.BorderSizePixel = 0
+            col.Parent = page
+
+            local lay = Instance.new("UIListLayout")
+            lay.Padding = UDim.new(0, 8)
+            lay.SortOrder = Enum.SortOrder.LayoutOrder
+            lay.Parent = col
+
+            local pad = Instance.new("UIPadding")
+            pad.PaddingBottom = UDim.new(0, 8)
+            pad.Parent = col
+            return col
+        end
+
+        local leftCol = MakeCol(0, 0)
+        local rightCol = MakeCol(0.5, 5)
+
+        table.insert(tabButtons, tabBtn)
+        table.insert(tabPages, page)
+
+        BindTap(tabBtn, function()
+            SelectTab(tabBtn, page)
+        end)
+
+        if firstTab then
+            firstTab = false
+            SelectTab(tabBtn, page)
+        end
+
+        local TabObj = {}
+
+        local function CreateGroupbox(parentCol, title)
+            local box = Instance.new("Frame")
+            box.Size = UDim2.new(1, -2, 0, 0)
+            box.AutomaticSize = Enum.AutomaticSize.Y
+            box.BackgroundColor3 = CutePinkTheme.MainColor
+            box.BorderSizePixel = 0
+            box.Parent = parentCol
+            AddCorner(box, 9)
+            AddStroke(box, CutePinkTheme.OutlineColor, 1)
+
+            local lay = Instance.new("UIListLayout")
+            lay.Padding = UDim.new(0, 6)
+            lay.SortOrder = Enum.SortOrder.LayoutOrder
+            lay.Parent = box
+
+            local pad = Instance.new("UIPadding")
+            pad.PaddingTop = UDim.new(0, 8)
+            pad.PaddingBottom = UDim.new(0, 8)
+            pad.PaddingLeft = UDim.new(0, 8)
+            pad.PaddingRight = UDim.new(0, 8)
+            pad.Parent = box
+
+            local hdr = Instance.new("TextLabel")
+            hdr.Size = UDim2.new(1, 0, 0, 18)
+            hdr.BackgroundTransparency = 1
+            hdr.Font = Enum.Font.GothamBold
+            hdr.TextSize = 12
+            hdr.TextColor3 = CutePinkTheme.AccentColor
+            hdr.TextXAlignment = Enum.TextXAlignment.Left
+            hdr.Text = title
+            hdr.LayoutOrder = 0
+            hdr.Parent = box
+
+            local order = 0
+            local function nextOrder()
+                order = order + 1
+                return order
+            end
+
+            local GroupObj = {}
+
+            local function AttachPickers(rowFrame, rightSlot)
+                local PickerMixin = {}
+
+                function PickerMixin:AddKeyPicker(kpId, kpCfg)
+                    local kp = {
+                        Value = kpCfg.Default or "E",
+                        Mode = kpCfg.Mode or "Toggle",
+                        State = false,
+                        _callbacks = {},
+                        _clickCallbacks = {},
+                    }
+
+                    local keyBtn = Instance.new("TextButton")
+                    keyBtn.Size = UDim2.new(0, 44, 0, 20)
+                    keyBtn.BackgroundColor3 = CutePinkTheme.BackgroundColor
+                    keyBtn.Font = Enum.Font.GothamSemibold
+                    keyBtn.TextSize = 10
+                    keyBtn.TextColor3 = CutePinkTheme.FontColor
+                    keyBtn.Text = "[" .. kp.Value .. "]"
+                    keyBtn.AutoButtonColor = false
+                    keyBtn.Parent = rightSlot
+                    AddCorner(keyBtn, 5)
+                    AddStroke(keyBtn, CutePinkTheme.OutlineColor, 1)
+
+                    local binding = false
+                    BindTap(keyBtn, function()
+                        binding = true
+                        keyBtn.Text = "[...]"
+                    end)
+
+                    table.insert(Library._internalConns, UserInputService.InputBegan:Connect(function(input, gp)
+                        if binding and input.UserInputType == Enum.UserInputType.Keyboard then
+                            binding = false
+                            kp.Value = input.KeyCode.Name
+                            keyBtn.Text = "[" .. kp.Value .. "]"
+                            return
+                        end
+                        if gp then return end
+                        if input.KeyCode.Name == kp.Value then
+                            if kp.Mode == "Hold" then
+                                kp.State = true
+                            elseif kp.Mode == "Toggle" then
+                                kp.State = not kp.State
+                                if kpCfg.SyncToggleState and PickerMixin.SetValue then
+                                    PickerMixin:SetValue(kp.State)
+                                end
+                            end
+                            for _, fn in ipairs(kp._clickCallbacks) do
+                                pcall(fn, kp.State)
+                            end
+                        end
+                    end))
+
+                    table.insert(Library._internalConns, UserInputService.InputEnded:Connect(function(input)
+                        if kp.Mode == "Hold" and input.KeyCode.Name == kp.Value then
+                            kp.State = false
+                        end
+                    end))
+
+                    function kp:GetState()
+                        if kp.Mode == "Always" then return true end
+                        return kp.State
+                    end
+
+                    function kp:OnClick(fn)
+                        table.insert(kp._clickCallbacks, fn)
+                    end
+
+                    function kp:SetValue(tbl)
+                        if type(tbl) == "table" and tbl[1] then
+                            kp.Value = tbl[1]
+                            keyBtn.Text = "[" .. kp.Value .. "]"
+                        end
+                    end
+
+                    Options[kpId] = kp
+                    return PickerMixin
+                end
+
+                function PickerMixin:AddColorPicker(cpId, cpCfg)
+                    local cp = {
+                        Value = cpCfg.Default or CutePinkTheme.AccentColor,
+                        Transparency = cpCfg.Transparency or 0,
+                        _callbacks = {},
+                    }
+                    if cpCfg.Callback then
+                        table.insert(cp._callbacks, cpCfg.Callback)
+                    end
+
+                    local swatch = Instance.new("TextButton")
+                    swatch.Size = UDim2.new(0, 22, 0, 20)
+                    swatch.BackgroundColor3 = cp.Value
+                    swatch.Text = ""
+                    swatch.AutoButtonColor = false
+                    swatch.Parent = rightSlot
+                    AddCorner(swatch, 5)
+                    AddStroke(swatch, CutePinkTheme.OutlineColor, 1)
+
+                    local paletteFrame = nil
+                    local presetColors = {
+                        Color3.fromRGB(235, 138, 178),
+                        Color3.fromRGB(255, 185, 220),
+                        Color3.fromRGB(255, 110, 150),
+                        Color3.fromRGB(255, 255, 255),
+                        Color3.fromRGB(160, 240, 185),
+                        Color3.fromRGB(133, 220, 255),
+                        Color3.fromRGB(185, 145, 255),
+                        Color3.fromRGB(255, 215, 120),
+                    }
+
+                    function cp:SetValueRGB(col)
+                        cp.Value = col
+                        swatch.BackgroundColor3 = col
+                        for _, fn in ipairs(cp._callbacks) do
+                            task.spawn(fn, col)
+                        end
+                    end
+
+                    function cp:OnChanged(fn)
+                        table.insert(cp._callbacks, fn)
+                    end
+
+                    BindTap(swatch, function()
+                        if paletteFrame and paletteFrame.Parent then
+                            paletteFrame:Destroy()
+                            paletteFrame = nil
+                            return
+                        end
+                        paletteFrame = Instance.new("Frame")
+                        paletteFrame.Size = UDim2.new(1, 0, 0, 34)
+                        paletteFrame.BackgroundColor3 = CutePinkTheme.BackgroundColor
+                        paletteFrame.LayoutOrder = rowFrame.LayoutOrder + 0.1
+                        paletteFrame.Parent = box
+                        AddCorner(paletteFrame, 6)
+                        AddStroke(paletteFrame, CutePinkTheme.OutlineColor, 1)
+
+                        local pl = Instance.new("UIListLayout")
+                        pl.FillDirection = Enum.FillDirection.Horizontal
+                        pl.Padding = UDim.new(0, 5)
+                        pl.HorizontalAlignment = Enum.HorizontalAlignment.Center
+                        pl.VerticalAlignment = Enum.VerticalAlignment.Center
+                        pl.Parent = paletteFrame
+
+                        for _, pCol in ipairs(presetColors) do
+                            local cBtn = Instance.new("TextButton")
+                            cBtn.Size = UDim2.new(0, 20, 0, 20)
+                            cBtn.BackgroundColor3 = pCol
+                            cBtn.Text = ""
+                            cBtn.AutoButtonColor = false
+                            cBtn.Parent = paletteFrame
+                            AddCorner(cBtn, 5)
+                            BindTap(cBtn, function()
+                                cp:SetValueRGB(pCol)
+                                if paletteFrame then
+                                    paletteFrame:Destroy()
+                                    paletteFrame = nil
+                                end
+                            end)
+                        end
+                    end)
+
+                    Options[cpId] = cp
+                    return PickerMixin
+                end
+
+                return PickerMixin
+            end
+
+            function GroupObj:AddDivider()
+                local div = Instance.new("Frame")
+                div.Size = UDim2.new(1, 0, 0, 1)
+                div.BackgroundColor3 = CutePinkTheme.OutlineColor
+                div.BorderSizePixel = 0
+                div.LayoutOrder = nextOrder()
+                div.Parent = box
+            end
+
+            function GroupObj:AddLabel(text, doesWrap)
+                local row = Instance.new("Frame")
+                row.Size = UDim2.new(1, 0, 0, doesWrap and 32 or 22)
+                row.BackgroundTransparency = 1
+                row.LayoutOrder = nextOrder()
+                row.Parent = box
+
+                local lbl = Instance.new("TextLabel")
+                lbl.Size = UDim2.new(1, -60, 1, 0)
+                lbl.BackgroundTransparency = 1
+                lbl.Font = Enum.Font.Gotham
+                lbl.TextSize = 12
+                lbl.TextColor3 = CutePinkTheme.FontColor
+                lbl.TextWrapped = doesWrap and true or false
+                lbl.TextXAlignment = Enum.TextXAlignment.Left
+                lbl.Text = text
+                lbl.Parent = row
+
+                local rightSlot = Instance.new("Frame")
+                rightSlot.Size = UDim2.new(0, 56, 1, 0)
+                rightSlot.Position = UDim2.new(1, -56, 0, 0)
+                rightSlot.BackgroundTransparency = 1
+                rightSlot.Parent = row
+                local rl = Instance.new("UIListLayout")
+                rl.FillDirection = Enum.FillDirection.Horizontal
+                rl.HorizontalAlignment = Enum.HorizontalAlignment.Right
+                rl.VerticalAlignment = Enum.VerticalAlignment.Center
+                rl.Padding = UDim.new(0, 4)
+                rl.Parent = rightSlot
+
+                return AttachPickers(row, rightSlot)
+            end
+
+            function GroupObj:AddToggle(id, tCfg)
+                local toggle = {
+                    Value = tCfg.Default or false,
+                    _callbacks = {},
+                }
+                if tCfg.Callback then
+                    table.insert(toggle._callbacks, tCfg.Callback)
+                end
+
+                local row = Instance.new("TextButton")
+                row.Size = UDim2.new(1, 0, 0, 28)
+                row.BackgroundColor3 = CutePinkTheme.BackgroundColor
+                row.Text = ""
+                row.AutoButtonColor = false
+                row.LayoutOrder = nextOrder()
+                row.Parent = box
+                AddCorner(row, 6)
+
+                local check = Instance.new("Frame")
+                check.Size = UDim2.new(0, 16, 0, 16)
+                check.Position = UDim2.new(0, 6, 0.5, -8)
+                check.BorderSizePixel = 0
+                check.Parent = row
+                AddCorner(check, 4)
+                AddStroke(check, CutePinkTheme.OutlineColor, 1)
+
+                local lbl = Instance.new("TextLabel")
+                lbl.Size = UDim2.new(1, -86, 1, 0)
+                lbl.Position = UDim2.new(0, 28, 0, 0)
+                lbl.BackgroundTransparency = 1
+                lbl.Font = Enum.Font.GothamSemibold
+                lbl.TextSize = 12
+                lbl.TextColor3 = CutePinkTheme.FontColor
+                lbl.TextXAlignment = Enum.TextXAlignment.Left
+                lbl.TextTruncate = Enum.TextTruncate.AtEnd
+                lbl.Text = tCfg.Text or id
+                lbl.Parent = row
+
+                local rightSlot = Instance.new("Frame")
+                rightSlot.Size = UDim2.new(0, 56, 1, 0)
+                rightSlot.Position = UDim2.new(1, -60, 0, 0)
+                rightSlot.BackgroundTransparency = 1
+                rightSlot.Parent = row
+                local rl = Instance.new("UIListLayout")
+                rl.FillDirection = Enum.FillDirection.Horizontal
+                rl.HorizontalAlignment = Enum.HorizontalAlignment.Right
+                rl.VerticalAlignment = Enum.VerticalAlignment.Center
+                rl.Padding = UDim.new(0, 4)
+                rl.Parent = rightSlot
+
+                local function updateVisual()
+                    check.BackgroundColor3 = toggle.Value and CutePinkTheme.AccentColor or CutePinkTheme.MainColor
+                end
+
+                function toggle:SetValue(v)
+                    toggle.Value = v and true or false
+                    updateVisual()
+                    for _, fn in ipairs(toggle._callbacks) do
+                        task.spawn(fn, toggle.Value)
+                    end
+                end
+
+                function toggle:OnChanged(fn)
+                    table.insert(toggle._callbacks, fn)
+                end
+
+                updateVisual()
+                BindTap(row, function()
+                    toggle:SetValue(not toggle.Value)
+                end)
+
+                Toggles[id] = toggle
+                local mixin = AttachPickers(row, rightSlot)
+                mixin.SetValue = function(_, v) toggle:SetValue(v) end
+                mixin.OnChanged = function(_, fn) toggle:OnChanged(fn) end
+                return mixin
+            end
+
+            function GroupObj:AddButton(bCfg)
+                local btn = Instance.new("TextButton")
+                btn.Size = UDim2.new(1, 0, 0, 28)
+                btn.BackgroundColor3 = CutePinkTheme.BackgroundColor
+                btn.Font = Enum.Font.GothamSemibold
+                btn.TextSize = 12
+                btn.TextColor3 = CutePinkTheme.FontColor
+                btn.Text = bCfg.Text or "Button"
+                btn.AutoButtonColor = false
+                btn.LayoutOrder = nextOrder()
+                btn.Parent = box
+                AddCorner(btn, 6)
+                AddStroke(btn, CutePinkTheme.OutlineColor, 1)
+
+                local armed = false
+                BindTap(btn, function()
+                    if bCfg.DoubleClick and not armed then
+                        armed = true
+                        local oldText = btn.Text
+                        btn.Text = "Tap again ♡"
+                        task.delay(1.5, function()
+                            armed = false
+                            if btn and btn.Parent then
+                                btn.Text = oldText
+                            end
+                        end)
+                        return
+                    end
+                    armed = false
+                    if bCfg.Func then
+                        task.spawn(bCfg.Func)
+                    end
+                end)
+                return btn
+            end
+
+            function GroupObj:AddSlider(id, sCfg)
+                local minV = sCfg.Min or 0
+                local maxV = sCfg.Max or 100
+                local rounding = sCfg.Rounding or 0
+                local slider = {
+                    Value = sCfg.Default or minV,
+                    _callbacks = {},
+                }
+                if sCfg.Callback then
+                    table.insert(slider._callbacks, sCfg.Callback)
+                end
+
+                local wrap = Instance.new("Frame")
+                wrap.Size = UDim2.new(1, 0, 0, 36)
+                wrap.BackgroundTransparency = 1
+                wrap.LayoutOrder = nextOrder()
+                wrap.Parent = box
+
+                local lbl = Instance.new("TextLabel")
+                lbl.Size = UDim2.new(1, 0, 0, 16)
+                lbl.BackgroundTransparency = 1
+                lbl.Font = Enum.Font.GothamSemibold
+                lbl.TextSize = 11
+                lbl.TextColor3 = CutePinkTheme.FontColor
+                lbl.TextXAlignment = Enum.TextXAlignment.Left
+                lbl.Parent = wrap
+
+                local track = Instance.new("Frame")
+                track.Size = UDim2.new(1, 0, 0, 14)
+                track.Position = UDim2.new(0, 0, 0, 19)
+                track.BackgroundColor3 = CutePinkTheme.BackgroundColor
+                track.BorderSizePixel = 0
+                track.Active = true
+                track.Parent = wrap
+                AddCorner(track, 6)
+                AddStroke(track, CutePinkTheme.OutlineColor, 1)
+
+                local fill = Instance.new("Frame")
+                fill.BackgroundColor3 = CutePinkTheme.AccentColor
+                fill.BorderSizePixel = 0
+                fill.Parent = track
+                AddCorner(fill, 6)
+
+                local function formatVal(v)
+                    local mult = 10 ^ rounding
+                    return math.floor(v * mult + 0.5) / mult
+                end
+
+                local function updateVisual()
+                    local pct = math.clamp((slider.Value - minV) / math.max(maxV - minV, 0.0001), 0, 1)
+                    fill.Size = UDim2.new(pct, 0, 1, 0)
+                    lbl.Text = string.format("%s: %s", sCfg.Text or id, tostring(slider.Value))
+                end
+
+                function slider:SetValue(v)
+                    slider.Value = math.clamp(formatVal(v), minV, maxV)
+                    updateVisual()
+                    for _, fn in ipairs(slider._callbacks) do
+                        task.spawn(fn, slider.Value)
+                    end
+                end
+
+                function slider:OnChanged(fn)
+                    table.insert(slider._callbacks, fn)
+                end
+
+                local function setFromX(absX)
+                    local width = math.max(track.AbsoluteSize.X, 1)
+                    local pct = math.clamp((absX - track.AbsolutePosition.X) / width, 0, 1)
+                    slider:SetValue(minV + (maxV - minV) * pct)
+                end
+
+                local activeInput = nil
+                table.insert(Library._internalConns, track.InputBegan:Connect(function(input)
+                    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                        activeInput = input
+                        setFromX(input.Position.X)
+                    end
+                end))
+                table.insert(Library._internalConns, UserInputService.InputChanged:Connect(function(input)
+                    if not activeInput then return end
+                    if input == activeInput or (activeInput.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement) then
+                        setFromX(input.Position.X)
+                    end
+                end))
+                table.insert(Library._internalConns, UserInputService.InputEnded:Connect(function(input)
+                    if activeInput and input == activeInput then
+                        activeInput = nil
+                    end
+                end))
+
+                updateVisual()
+                Options[id] = slider
+                return slider
+            end
+
+            function GroupObj:AddInput(id, iCfg)
+                local inp = {
+                    Value = iCfg.Default or "",
+                    _callbacks = {},
+                }
+                if iCfg.Callback then
+                    table.insert(inp._callbacks, iCfg.Callback)
+                end
+
+                local tb = Instance.new("TextBox")
+                tb.Size = UDim2.new(1, 0, 0, 28)
+                tb.BackgroundColor3 = CutePinkTheme.BackgroundColor
+                tb.Font = Enum.Font.Gotham
+                tb.TextSize = 12
+                tb.TextColor3 = CutePinkTheme.FontColor
+                tb.PlaceholderColor3 = Color3.fromRGB(165, 120, 145)
+                tb.PlaceholderText = iCfg.Placeholder or iCfg.Text or ""
+                tb.Text = inp.Value
+                tb.ClearTextOnFocus = false
+                tb.LayoutOrder = nextOrder()
+                tb.Parent = box
+                AddCorner(tb, 6)
+                AddStroke(tb, CutePinkTheme.OutlineColor, 1)
+
+                tb.FocusLost:Connect(function()
+                    inp.Value = tb.Text
+                    for _, fn in ipairs(inp._callbacks) do
+                        task.spawn(fn, inp.Value)
+                    end
+                end)
+
+                function inp:SetValue(v)
+                    inp.Value = tostring(v)
+                    tb.Text = inp.Value
+                end
+
+                function inp:OnChanged(fn)
+                    table.insert(inp._callbacks, fn)
+                end
+
+                Options[id] = inp
+                return inp
+            end
+
+            function GroupObj:AddDropdown(id, dCfg)
+                local isMulti = dCfg.Multi == true
+                local values = dCfg.Values or {}
+                local dd = {
+                    Values = values,
+                    Value = isMulti and {} or nil,
+                    _callbacks = {},
+                }
+                if dCfg.Callback then
+                    table.insert(dd._callbacks, dCfg.Callback)
+                end
+
+                if isMulti then
+                    if type(dCfg.Default) == "table" then
+                        for k, v in pairs(dCfg.Default) do
+                            if type(k) == "number" then
+                                dd.Value[v] = true
+                            else
+                                dd.Value[k] = v
+                            end
+                        end
+                    end
+                else
+                    if type(dCfg.Default) == "number" then
+                        dd.Value = values[dCfg.Default]
+                    elseif dCfg.Default ~= nil then
+                        dd.Value = dCfg.Default
+                    elseif not dCfg.AllowNull then
+                        dd.Value = values[1]
+                    end
+                end
+
+                local headerBtn = Instance.new("TextButton")
+                headerBtn.Size = UDim2.new(1, 0, 0, 28)
+                headerBtn.BackgroundColor3 = CutePinkTheme.BackgroundColor
+                headerBtn.Font = Enum.Font.GothamSemibold
+                headerBtn.TextSize = 11
+                headerBtn.TextColor3 = CutePinkTheme.FontColor
+                headerBtn.TextXAlignment = Enum.TextXAlignment.Left
+                headerBtn.TextTruncate = Enum.TextTruncate.AtEnd
+                headerBtn.AutoButtonColor = false
+                headerBtn.LayoutOrder = nextOrder()
+                headerBtn.Parent = box
+                AddCorner(headerBtn, 6)
+                AddStroke(headerBtn, CutePinkTheme.OutlineColor, 1)
+
+                local pad = Instance.new("UIPadding")
+                pad.PaddingLeft = UDim.new(0, 8)
+                pad.PaddingRight = UDim.new(0, 8)
+                pad.Parent = headerBtn
+
+                local listFrame = Instance.new("Frame")
+                listFrame.Size = UDim2.new(1, 0, 0, 0)
+                listFrame.AutomaticSize = Enum.AutomaticSize.Y
+                listFrame.BackgroundColor3 = CutePinkTheme.BackgroundColor
+                listFrame.Visible = false
+                listFrame.LayoutOrder = nextOrder()
+                listFrame.Parent = box
+                AddCorner(listFrame, 6)
+                AddStroke(listFrame, CutePinkTheme.OutlineColor, 1)
+
+                local listLay = Instance.new("UIListLayout")
+                listLay.Padding = UDim.new(0, 3)
+                listLay.Parent = listFrame
+
+                local listPad = Instance.new("UIPadding")
+                listPad.PaddingTop = UDim.new(0, 4)
+                listPad.PaddingBottom = UDim.new(0, 4)
+                listPad.PaddingLeft = UDim.new(0, 4)
+                listPad.PaddingRight = UDim.new(0, 4)
+                listPad.Parent = listFrame
+
+                local function updateHeader()
+                    local preview = "None"
+                    if isMulti then
+                        local picked = {}
+                        for k, on in pairs(dd.Value) do
+                            if on then table.insert(picked, k) end
+                        end
+                        if #picked > 0 then
+                            preview = table.concat(picked, ", ")
+                        end
+                    elseif dd.Value ~= nil then
+                        preview = tostring(dd.Value)
+                    end
+                    headerBtn.Text = string.format("%s: %s", dCfg.Text or id, preview)
+                end
+
+                local function rebuildItems()
+                    for _, ch in ipairs(listFrame:GetChildren()) do
+                        if ch:IsA("TextButton") then
+                            ch:Destroy()
+                        end
+                    end
+                    for _, val in ipairs(dd.Values) do
+                        local itemBtn = Instance.new("TextButton")
+                        itemBtn.Size = UDim2.new(1, 0, 0, 24)
+                        itemBtn.Font = Enum.Font.Gotham
+                        itemBtn.TextSize = 11
+                        itemBtn.Text = tostring(val)
+                        itemBtn.AutoButtonColor = false
+                        itemBtn.Parent = listFrame
+                        AddCorner(itemBtn, 5)
+
+                        local function paint()
+                            local selected = isMulti and dd.Value[val] or (dd.Value == val)
+                            itemBtn.BackgroundColor3 = selected and CutePinkTheme.AccentColor or CutePinkTheme.MainColor
+                            itemBtn.TextColor3 = selected and CutePinkTheme.Black or CutePinkTheme.FontColor
+                        end
+                        paint()
+
+                        BindTap(itemBtn, function()
+                            if isMulti then
+                                dd.Value[val] = not dd.Value[val]
+                                if not dd.Value[val] then dd.Value[val] = nil end
+                                paint()
+                            else
+                                dd.Value = val
+                                listFrame.Visible = false
+                                rebuildItems()
+                            end
+                            updateHeader()
+                            for _, fn in ipairs(dd._callbacks) do
+                                task.spawn(fn, dd.Value)
+                            end
+                        end)
+                    end
+                end
+
+                function dd:SetValues(newVals)
+                    dd.Values = newVals or {}
+                    rebuildItems()
+                    updateHeader()
+                end
+
+                function dd:SetValue(v)
+                    dd.Value = v
+                    rebuildItems()
+                    updateHeader()
+                    for _, fn in ipairs(dd._callbacks) do
+                        task.spawn(fn, dd.Value)
+                    end
+                end
+
+                function dd:OnChanged(fn)
+                    table.insert(dd._callbacks, fn)
+                end
+
+                BindTap(headerBtn, function()
+                    listFrame.Visible = not listFrame.Visible
+                end)
+
+                rebuildItems()
+                updateHeader()
+                Options[id] = dd
+                return dd
+            end
+
+            return GroupObj
+        end
+
+        function TabObj:AddLeftGroupbox(title)
+            return CreateGroupbox(leftCol, title)
+        end
+
+        function TabObj:AddRightGroupbox(title)
+            return CreateGroupbox(rightCol, title)
+        end
+
+        return TabObj
+    end
+
+    return WindowObj
+end
+
+-- Lightweight built-in Config / Theme shims (no external HTTP needed)
+local ThemeManager = { BuiltInThemes = {} }
+function ThemeManager:SetLibrary() end
+function ThemeManager:SetFolder() end
+function ThemeManager:ApplyToTab() end
+
+local SaveManager = { _folder = "AngelCutePink/configs" }
+function SaveManager:SetLibrary() end
+function SaveManager:IgnoreThemeSettings() end
+function SaveManager:SetIgnoreIndexes() end
+function SaveManager:SetFolder(f) self._folder = f end
+function SaveManager:LoadAutoloadConfig() end
+function SaveManager:BuildConfigSection(tab)
+    local cfgBox = tab:AddRightGroupbox("✿ Config")
+    cfgBox:AddInput("ConfigName", { Default = "default", Placeholder = "Config name..." })
+    cfgBox:AddButton({
+        Text = "Save Config ♡",
+        Func = function()
+            if type(writefile) ~= "function" then
+                Library:Notify("Save not supported on this executor", 2)
+                return
+            end
+            pcall(function()
+                if type(makefolder) == "function" then
+                    makefolder("AngelCutePink")
+                    makefolder(SaveManager._folder)
+                end
+                local data = { toggles = {}, options = {} }
+                for k, t in pairs(Toggles) do data.toggles[k] = t.Value end
+                for k, o in pairs(Options) do
+                    if type(o.Value) == "boolean" or type(o.Value) == "number" or type(o.Value) == "string" then
+                        data.options[k] = o.Value
+                    end
+                end
+                local name = (Options.ConfigName and Options.ConfigName.Value ~= "" and Options.ConfigName.Value) or "default"
+                writefile(SaveManager._folder .. "/" .. name .. ".json", HttpService:JSONEncode(data))
+                Library:Notify("Saved config: " .. name .. " ♡", 2)
+            end)
+        end,
+    })
+    cfgBox:AddButton({
+        Text = "Load Config ♡",
+        Func = function()
+            if type(readfile) ~= "function" or type(isfile) ~= "function" then
+                Library:Notify("Load not supported on this executor", 2)
+                return
+            end
+            pcall(function()
+                local name = (Options.ConfigName and Options.ConfigName.Value ~= "" and Options.ConfigName.Value) or "default"
+                local path = SaveManager._folder .. "/" .. name .. ".json"
+                if not isfile(path) then
+                    Library:Notify("Config not found: " .. name, 2)
+                    return
+                end
+                local data = HttpService:JSONDecode(readfile(path))
+                for k, v in pairs(data.toggles or {}) do
+                    if Toggles[k] then Toggles[k]:SetValue(v) end
+                end
+                for k, v in pairs(data.options or {}) do
+                    if Options[k] and Options[k].SetValue then Options[k]:SetValue(v) end
+                end
+                Library:Notify("Loaded config: " .. name .. " ♡", 2)
+            end)
+        end,
+    })
+end
+
 local function ApplyCutePinkTheme()
     Library.BackgroundColor = CutePinkTheme.BackgroundColor
     Library.MainColor = CutePinkTheme.MainColor
@@ -58,36 +1197,9 @@ local function ApplyCutePinkTheme()
     Library.OutlineColor = CutePinkTheme.OutlineColor
     Library.FontColor = CutePinkTheme.FontColor
     Library.Black = CutePinkTheme.Black
-
-    if Library.GetDarkerColor then
-        Library.AccentColorDark = Library:GetDarkerColor(Library.AccentColor)
-    end
-
-    if Library.UpdateColorsUsingRegistry then
-        Library:UpdateColorsUsingRegistry()
-    end
 end
 
-local function ApplyCuteRounding(radius)
-    local gui = Library.ScreenGui
-    if not gui then
-        return
-    end
-
-    local function roundObject(obj)
-        if obj:IsA("Frame") or obj:IsA("TextButton") or obj:IsA("TextBox") then
-            if not obj:FindFirstChildOfClass("UICorner") then
-                local corner = Instance.new("UICorner")
-                corner.CornerRadius = UDim.new(0, radius or 5)
-                corner.Parent = obj
-            end
-        end
-    end
-
-    for _, descendant in ipairs(gui:GetDescendants()) do
-        pcall(roundObject, descendant)
-    end
-end
+local function ApplyCuteRounding() end
 
 -- Create Main Window
 local Window = Library:CreateWindow({
@@ -1108,6 +2220,26 @@ MenuGroup:AddToggle("ShowUIToggleButton", {
     Tooltip = "Floating button to open/close UI (great for phone)",
 })
 
+MenuGroup:AddToggle("ShowSilentMobileBtn", {
+    Text = "Mobile Silent Aim Button",
+    Default = true,
+})
+
+MenuGroup:AddToggle("ShowEspMobileBtn", {
+    Text = "Mobile ESP Button",
+    Default = true,
+})
+
+MenuGroup:AddToggle("ShowSpeedMobileBtn", {
+    Text = "Mobile Speed Button",
+    Default = false,
+})
+
+MenuGroup:AddToggle("ShowJumpMobileBtn", {
+    Text = "Mobile Jump Button",
+    Default = false,
+})
+
 MenuGroup:AddToggle("AutoMobileScale", {
     Text = "Auto Phone Scale",
     Default = true,
@@ -1373,6 +2505,43 @@ MakeDraggableTapButton(uiToggleButton, function()
     UpdateUIToggleButtonVisual()
 end)
 
+-- Individual Draggable Mobile Feature Buttons
+local featureMobileButtons = {}
+
+local function AddFeatureMobileButton(name, pos, label, targetFlag, visFlag)
+    local toggleObj = Toggles[targetFlag]
+    if not toggleObj then
+        return
+    end
+    local btn = CreateCuteFloatingButton(name, pos, label .. " OFF")
+
+    local function refresh(state)
+        if state then
+            btn.BackgroundColor3 = CutePinkTheme.AccentColor
+            btn.TextColor3 = CutePinkTheme.Black
+            btn.Text = label .. " ♡ ON"
+        else
+            btn.BackgroundColor3 = CutePinkTheme.MainColor
+            btn.TextColor3 = CutePinkTheme.FontColor
+            btn.Text = label .. " ♡ OFF"
+        end
+    end
+
+    refresh(toggleObj.Value)
+    toggleObj:OnChanged(refresh)
+
+    MakeDraggableTapButton(btn, function()
+        toggleObj:SetValue(not toggleObj.Value)
+    end)
+
+    table.insert(featureMobileButtons, { btn = btn, visFlag = visFlag })
+end
+
+AddFeatureMobileButton("SilentMobileButton", UDim2.new(1, -128, 0.5, 32), "Silent", "SilentAimEnabled", "ShowSilentMobileBtn")
+AddFeatureMobileButton("EspMobileButton", UDim2.new(1, -128, 0.5, -78), "ESP", "EspEnabled", "ShowEspMobileBtn")
+AddFeatureMobileButton("SpeedMobileButton", UDim2.new(0, 16, 0.5, 32), "Speed", "SpeedEnabled", "ShowSpeedMobileBtn")
+AddFeatureMobileButton("JumpMobileButton", UDim2.new(0, 16, 0.5, -78), "Jump", "JumpEnabled", "ShowJumpMobileBtn")
+
 -- Phone Auto-Scaling & Touch Drag for Linoria Window
 local mainWindowScale = nil
 local function ApplyMobileUIScale()
@@ -1546,6 +2715,9 @@ local aimbotConn = RunService.RenderStepped:Connect(function()
     end
     if uiToggleButton then
         uiToggleButton.Visible = Toggles.ShowUIToggleButton and Toggles.ShowUIToggleButton.Value or false
+    end
+    for _, entry in ipairs(featureMobileButtons) do
+        entry.btn.Visible = Toggles[entry.visFlag] and Toggles[entry.visFlag].Value or false
     end
 
     local fovRadius = (Options.AimbotFOV and Options.AimbotFOV.Value) or 140
