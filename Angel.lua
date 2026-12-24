@@ -3660,3 +3660,4 @@ SaveManager:LoadAutoloadConfig()
 ApplyCutePinkTheme()
 
 Library:Notify("୨୧ Angel ♡ Cute Pink UI loaded! ୨୧", 4)
+print("love you mommy")
